@@ -2,9 +2,12 @@
 
 import sqlite3
 from datetime import date, timedelta
+from app.calendario import dias_habiles_entre
 
 AVISO_PREVIO = timedelta(days=3)
 ATRASO_MAXIMO = timedelta(days=30)
+
+ESPERA_CARGO_AUTOMATICO = 3
 
 CONSULTA = """
     SELECT c.id AS cuota_id,
@@ -16,12 +19,14 @@ CONSULTA = """
            co.link_pago,
            c.periodo,
            c.monto_clp,
-           c.vencimiento
+           c.vencimiento,
+           c.estado,
+           c.en_proceso_desde
       FROM cuotas c
       JOIN alumnos al ON al.id = c.alumno_id
       JOIN apoderados ap ON ap.id = al.apoderado_id
       JOIN colegios co ON co.id = al.colegio_id
-     WHERE c.estado != 'pagada'
+     WHERE c.estado IN ('pendiente', 'en_proceso')
        AND c.vencimiento BETWEEN ? AND ?
      ORDER BY ap.nombre, c.vencimiento, al.nombre
 """
@@ -34,4 +39,14 @@ def recordatorios_para(conn: sqlite3.Connection, fecha: date) -> list[dict]:
     return [
         {**dict(fila), "tipo": "por_vencer" if fila["vencimiento"] >= fecha else "vencida"}
         for fila in filas
+        if _se_recuerda(fila, fecha)
     ]
+
+def _se_recuerda(fila: sqlite3.Row, fecha: date) -> bool:
+    if fila["estado"] == "pendiente":
+        return True
+
+    desde = fila["en_proceso_desde"]
+    if desde is None:
+        return True
+    return dias_habiles_entre(desde, fecha) > ESPERA_CARGO_AUTOMATICO
